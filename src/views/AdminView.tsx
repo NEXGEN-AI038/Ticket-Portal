@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import {
   Users, TicketCheck, Clock, TrendingUp, AlertCircle, CheckCircle2,
   UserPlus, Trash2, Search, MessageCircle, Paperclip,
@@ -12,13 +12,19 @@ import type { Role } from '@/types';
 
 type AdminTab = 'metrics' | 'tickets' | 'users';
 
-export function AdminView() {
+export function AdminView({ activeView, onNavigate }: { activeView: string; onNavigate: (view: string) => void }) {
   const {
     tickets, profile: currentUser, company: currentCompany, selectTicket, getUserById,
     companyUsers, companyAgents: agents, assignTicket, addUser, removeUser,
     updateTicketStatus,
   } = useApp();
-  const [tab, setTab] = useState<AdminTab>('metrics');
+  const [tab, setTab] = useState<AdminTab>(activeView === 'users' ? 'users' : 'metrics');
+
+  // Keep the in-page tabs in sync with the sidebar (Dashboard / Users)
+  useEffect(() => {
+    if (activeView === 'users') setTab('users');
+    else setTab((prev) => (prev === 'users' ? 'metrics' : prev));
+  }, [activeView]);
   const [showAddUser, setShowAddUser] = useState(false);
   const [search, setSearch] = useState('');
 
@@ -118,7 +124,7 @@ export function AdminView() {
           return (
             <button
               key={item.id}
-              onClick={() => setTab(item.id)}
+              onClick={() => { setTab(item.id); onNavigate(item.id === 'users' ? 'users' : 'main'); }}
               className={`flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
                 isActive
                   ? 'border-brand-600 text-brand-600 dark:border-brand-400 dark:text-brand-400'

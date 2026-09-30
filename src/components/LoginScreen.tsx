@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Moon, Sun, LogIn, UserPlus, Building2, ChevronRight, AlertCircle } from 'lucide-react';
+import { Moon, Sun, LogIn, UserPlus, ChevronRight, AlertCircle } from 'lucide-react';
 import { useApp } from '@/store';
 import { GDLogo, DesignedBy } from '@/components/BrandLogo';
 
@@ -9,7 +9,6 @@ export function LoginScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
-  const [companyName, setCompanyName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -29,7 +28,7 @@ export function LoginScreen() {
         setLoading(false);
         return;
       }
-      const { error, needsConfirmation } = await signUp({ email, password, name: name.trim(), companyName: companyName.trim() });
+      const { error, needsConfirmation } = await signUp({ email, password, name: name.trim() });
       if (error) {
         setError(error);
       } else if (needsConfirmation) {
@@ -37,7 +36,6 @@ export function LoginScreen() {
         setMode('signin');
         setPassword('');
         setName('');
-        setCompanyName('');
       }
     }
     setLoading(false);
@@ -99,18 +97,9 @@ export function LoginScreen() {
                     onChange={(e) => setName(e.target.value)}
                   />
                 </div>
-                <div>
-                  <label className="label">Company Name <span className="font-normal text-gray-400">(leave blank if you were invited)</span></label>
-                  <div className="relative">
-                    <Building2 className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-                    <input
-                      className="input pl-10"
-                      placeholder="Acme Inc."
-                      value={companyName}
-                      onChange={(e) => setCompanyName(e.target.value)}
-                    />
-                  </div>
-                </div>
+                <p className="rounded-lg bg-brand-50 px-3 py-2 text-xs text-brand-700 dark:bg-brand-950/30 dark:text-brand-300">
+                  Sign-up is by invitation only. Use the same email address your administrator invited.
+                </p>
               </>
             )}
             <div>

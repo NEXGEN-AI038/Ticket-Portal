@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from 'react';
+import { createContext, useContext, useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { supabase, type Profile, type Company, type Ticket, type TicketComment, type TicketAttachment } from '@/lib/supabase';
 import type { Priority, TicketStatus, Category, Role } from '@/types';
@@ -21,9 +21,10 @@ interface AppContextValue {
   selectedTicketId: string | null;
   tickets: TicketWithRelations[];
   companyUsers: Profile[];
+  isPlatformAdmin: boolean;
   companyAgents: Profile[];
   signIn: (email: string, password: string) => Promise<{ error: string | null }>;
-  signUp: (data: { email: string; password: string; name: string; companyName?: string }) => Promise<{ error: string | null; needsConfirmation?: boolean }>;
+  signUp: (data: { email: string; password: string; name: string }) => Promise<{ error: string | null; needsConfirmation?: boolean }>;
   signOut: () => Promise<void>;
   toggleTheme: () => void;
   selectTicket: (ticketId: string | null) => void;
@@ -61,6 +62,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [tickets, setTickets] = useState<TicketWithRelations[]>([]);
   const [companyUsers, setCompanyUsers] = useState<Profile[]>([]);
   const [companyAgents, setCompanyAgents] = useState<Profile[]>([]);
+  const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
+  const userIdRef = useRef<string | null>(null);
 
   // Theme effect
   useEffect(() => {
@@ -80,25 +83,35 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     supabase.auth.getSession().then(({ data }) => {
       if (!mounted) return;
+      userIdRef.current = data.session?.user.id ?? null;
       setSession(data.session);
       if (!data.session) setLoading(false);
     });
 
     const { data: authListener } = supabase.auth.onAuthStateChange((_event, newSession) => {
-      (async () => {
-        if (!mounted) return;
-        setSession(newSession);
-        if (newSession) {
-          setLoading(true);
-        } else {
-          setProfile(null);
-          setCompany(null);
-          setTickets([]);
-          setCompanyUsers([]);
-          setCompanyAgents([]);
-          setLoading(false);
-        }
-      })();
+      if (!mounted) return;
+      const newId = newSession?.user.id ?? null;
+
+      // Token refreshes and tab re-focus re-fire "signed in" for the SAME user.
+      // Keep the session fresh but do not reload the account (that caused an endless spinner).
+      if (newId === userIdRef.current) {
+        if (newSession) setSession(newSession);
+        return;
+      }
+
+      userIdRef.current = newId;
+      setSession(newSession);
+      if (newSession) {
+        setLoading(true);
+      } else {
+        setProfile(null);
+        setCompany(null);
+        setTickets([]);
+        setCompanyUsers([]);
+        setCompanyAgents([]);
+        setIsPlatformAdmin(false);
+        setLoading(false);
+      }
     });
 
     return () => {
@@ -107,42 +120,47 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // Load profile + company when session changes
+  // Load profile + company (+ platform-admin flag) when the signed-in user changes
   useEffect(() => {
-    if (!session?.user?.id) return;
+    const uid = session?.user?.id;
+    if (!uid) return;
     let mounted = true;
 
     (async () => {
       setLoading(true);
-      const { data: prof, error: profError } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', session.user.id)
-        .maybeSingle();
-
-      if (!mounted) return;
-
-      if (profError) console.error('Failed to load profile:', profError.message);
-
-      if (prof) {
-        const profData = prof as Profile;
-        let companyData: Company | null = null;
-        if (profData.company_id) {
-          const { data: comp } = await supabase
-            .from('companies')
-            .select('*')
-            .eq('id', profData.company_id)
-            .maybeSingle();
-          companyData = comp as Company | null;
-        }
+      try {
+        const [profRes, adminRes] = await Promise.all([
+          supabase.from('profiles').select('*').eq('id', uid).maybeSingle(),
+          supabase.rpc('is_platform_admin'),
+        ]);
         if (!mounted) return;
-        setProfile({ ...profData, company: companyData });
-        setCompany(companyData);
-      } else {
-        setProfile(null);
-        setCompany(null);
+
+        if (profRes.error) console.error('Failed to load profile:', profRes.error.message);
+        setIsPlatformAdmin(adminRes.data === true);
+
+        const profData = profRes.data as Profile | null;
+        if (profData) {
+          let companyData: Company | null = null;
+          if (profData.company_id) {
+            const { data: comp } = await supabase
+              .from('companies')
+              .select('*')
+              .eq('id', profData.company_id)
+              .maybeSingle();
+            companyData = comp as Company | null;
+          }
+          if (!mounted) return;
+          setProfile({ ...profData, company: companyData });
+          setCompany(companyData);
+        } else {
+          setProfile(null);
+          setCompany(null);
+        }
+      } catch (err) {
+        console.error('Failed to load account:', err);
+      } finally {
+        if (mounted) setLoading(false);
       }
-      setLoading(false);
     })();
 
     return () => {
@@ -261,11 +279,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return { error: error?.message ?? null };
   }, []);
 
-  const signUp = useCallback(async (data: { email: string; password: string; name: string; companyName?: string }) => {
+  const signUp = useCallback(async (data: { email: string; password: string; name: string }) => {
     const colors = ['bg-brand-600', 'bg-emerald-600', 'bg-rose-600', 'bg-amber-600', 'bg-violet-600'];
     const initials = data.name.split(' ').filter(Boolean).map((n) => n[0]).slice(0, 2).join('').toUpperCase();
 
-    // The database trigger creates the company and the admin profile from this metadata.
+    // Sign-up is invitation-only: the database rejects emails that were not invited.
     const { data: authData, error: authError } = await supabase.auth.signUp({
       email: data.email,
       password: data.password,
@@ -275,14 +293,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
           name: data.name,
           initials,
           avatar_color: colors[Math.floor(Math.random() * colors.length)],
-          company_name: data.companyName?.trim() || undefined,
-          company_color: colors[Math.floor(Math.random() * colors.length)],
         },
       },
     });
 
-    if (authError || !authData.user) {
-      return { error: authError?.message ?? 'Failed to create account' };
+    if (authError) {
+      if (/database error saving new user/i.test(authError.message)) {
+        return { error: 'Sign-up is by invitation only. Please use the email address you were invited with, or ask your administrator to invite you.' };
+      }
+      return { error: authError.message };
+    }
+    if (!authData.user) {
+      return { error: 'Failed to create account' };
     }
     if (authData.user.identities?.length === 0) {
       return { error: 'An account with this email already exists.' };
@@ -293,6 +315,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
+    setIsPlatformAdmin(false);
     setSelectedTicketId(null);
     await supabase.auth.signOut();
   }, []);
@@ -399,6 +422,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     selectedTicketId,
     tickets,
     companyUsers,
+    isPlatformAdmin,
     companyAgents,
     signIn,
     signUp,

@@ -34,6 +34,7 @@ export type Company = {
   name: string;
   logo_color: string;
   plan: string;
+  status: 'active' | 'suspended';
   created_at: string;
 };
 

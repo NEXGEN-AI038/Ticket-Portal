@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Inbox, LayoutGrid, Users, BarChart3 } from 'lucide-react';
+import { Inbox, LayoutGrid, Users, BarChart3, ShieldCheck } from 'lucide-react';
 import { AppProvider, useApp } from '@/store';
 import { LoginScreen } from '@/components/LoginScreen';
 import { AppLayout } from '@/components/AppLayout';
@@ -7,9 +7,10 @@ import { TicketDetail } from '@/components/TicketDetail';
 import { ClientView } from '@/views/ClientView';
 import { AgentView } from '@/views/AgentView';
 import { AdminView } from '@/views/AdminView';
+import { PlatformView, PlatformShell } from '@/views/PlatformView';
 
 function AppContent() {
-  const { profile: currentUser, session, loading, signOut, selectedTicketId } = useApp();
+  const { profile: currentUser, company, isPlatformAdmin, session, loading, signOut, selectedTicketId } = useApp();
   const [activeView, setActiveView] = useState('main');
 
   // Reset view when user changes
@@ -29,13 +30,34 @@ function AppContent() {
     return <LoginScreen />;
   }
 
+  // Platform owners without a company get the standalone platform screen
+  if (isPlatformAdmin && !currentUser?.company_id) {
+    return (
+      <PlatformShell>
+        <PlatformView />
+      </PlatformShell>
+    );
+  }
+
   // Signed in, but the profile is missing or not attached to a company yet
   if (!currentUser || !currentUser.company_id) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-gray-50 px-4 text-center dark:bg-gray-950">
         <p className="text-lg font-semibold text-gray-900 dark:text-white">Your account isn't linked to a company yet</p>
         <p className="max-w-md text-sm text-gray-500 dark:text-gray-400">
-          Ask your company admin to add you, or sign out and create a new workspace.
+          Ask your company administrator to invite you, then sign in again.
+        </p>
+        <button onClick={signOut} className="btn-primary">Sign out</button>
+      </div>
+    );
+  }
+
+  if (company?.status === 'suspended' && !isPlatformAdmin) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-gray-50 px-4 text-center dark:bg-gray-950">
+        <p className="text-lg font-semibold text-gray-900 dark:text-white">This company account is suspended</p>
+        <p className="max-w-md text-sm text-gray-500 dark:text-gray-400">
+          Access has been paused. Please contact your platform administrator to have it re-activated.
         </p>
         <button onClick={signOut} className="btn-primary">Sign out</button>
       </div>
@@ -58,7 +80,13 @@ function AppContent() {
       { id: 'main', label: 'Dashboard', icon: BarChart3 },
       { id: 'users', label: 'Users', icon: Users },
     ];
-    content = <AdminView />;
+    content = <AdminView activeView={activeView} onNavigate={setActiveView} />;
+  }
+
+  // Platform owners who also belong to a company get an extra "Platform" entry
+  if (isPlatformAdmin) {
+    navItems = [...navItems, { id: 'platform', label: 'Platform', icon: ShieldCheck }];
+    if (activeView === 'platform') content = <PlatformView />;
   }
 
   return (
