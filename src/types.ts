@@ -5,6 +5,7 @@ export type Priority = 'Low' | 'Medium' | 'High' | 'Urgent';
 export type TicketStatus =
   | 'Open'
   | 'In Progress'
+  | 'On Hold'
   | 'Waiting on Customer'
   | 'Resolved'
   | 'Closed';

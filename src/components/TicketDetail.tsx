@@ -3,16 +3,19 @@ import { X, Send, Paperclip, Clock, User as UserIcon, Tag, FileText } from 'luci
 import { useApp } from '@/store';
 import { Avatar } from '@/components/Avatar';
 import { PriorityBadge, StatusBadge } from '@/components/Badges';
+import { SlaBadge } from '@/components/SlaBadge';
+import { TicketStatusSelect } from '@/components/TicketStatusSelect';
+import { TicketSlaPanel } from '@/components/TicketSlaPanel';
+import { useNow } from '@/utils/sla';
 import { timeAgo, formatDate } from '@/utils/date';
-import type { Priority, TicketStatus, Category } from '@/types';
-import { PRIORITIES, STATUSES, CATEGORIES } from '@/constants';
+import type { Priority } from '@/types';
+import { PRIORITIES } from '@/constants';
 
 export function TicketDetail({ ticketId }: { ticketId: string }) {
   const {
     tickets,
     profile: currentUser,
     getUserById,
-    updateTicketStatus,
     updateTicketPriority,
     assignTicket,
     addComment,
@@ -22,6 +25,7 @@ export function TicketDetail({ ticketId }: { ticketId: string }) {
 
   const ticket = tickets.find((t) => t.id === ticketId);
   const [commentText, setCommentText] = useState('');
+  const now = useNow();
 
   if (!ticket || !currentUser) return null;
 
@@ -50,6 +54,7 @@ export function TicketDetail({ ticketId }: { ticketId: string }) {
               <span className="text-xs font-mono text-gray-400">#{ticket.id.slice(-4).toUpperCase()}</span>
               <StatusBadge status={ticket.status} />
               <PriorityBadge priority={ticket.priority} />
+              <SlaBadge ticket={ticket} now={now} />
             </div>
             <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{ticket.title}</h2>
           </div>
@@ -95,15 +100,7 @@ export function TicketDetail({ ticketId }: { ticketId: string }) {
             <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
                 <label className="label">Status</label>
-                <select
-                  className="input"
-                  value={ticket.status}
-                  onChange={(e) => updateTicketStatus(ticket.id, e.target.value as TicketStatus)}
-                >
-                  {STATUSES.map((s) => (
-                    <option key={s} value={s}>{s}</option>
-                  ))}
-                </select>
+                <TicketStatusSelect ticket={ticket} />
               </div>
               <div>
                 <label className="label">Priority</label>
@@ -132,6 +129,9 @@ export function TicketDetail({ ticketId }: { ticketId: string }) {
               </div>
             </div>
           )}
+
+          {/* Opened / SLA / closure details */}
+          <TicketSlaPanel ticket={ticket} now={now} isStaff={canManage} closedBy={getUserById(ticket.closed_by)} />
 
           {/* Client sees assignee but can't change */}
           {!canManage && assignee && (

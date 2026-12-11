@@ -7,6 +7,15 @@ export type UserProfile = Profile & {
   company?: Company | null;
 };
 
+export type ClosureDetails = {
+  service_category: string;
+  service_subcategory: string;
+  closure_type: string;
+  resolution_notes: string;
+  time_spent_minutes: number;
+  user_confirmed: string;
+};
+
 export type TicketWithRelations = Ticket & {
   comments: TicketComment[];
   attachments: TicketAttachment[];
@@ -35,7 +44,7 @@ interface AppContextValue {
     category: Category;
     attachments: { filename: string; size: string }[];
   }) => Promise<string | null>;
-  updateTicketStatus: (ticketId: string, status: TicketStatus) => Promise<void>;
+  updateTicketStatus: (ticketId: string, status: TicketStatus, closure?: ClosureDetails) => Promise<{ error: string | null }>;
   updateTicketPriority: (ticketId: string, priority: Priority) => Promise<void>;
   assignTicket: (ticketId: string, agentId: string | null) => Promise<void>;
   addComment: (ticketId: string, content: string) => Promise<void>;
@@ -361,9 +370,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return newTicket.id;
   }, [profile, refreshTickets]);
 
-  const updateTicketStatus = useCallback(async (ticketId: string, status: TicketStatus) => {
-    await supabase.from('tickets').update({ status }).eq('id', ticketId);
+  const updateTicketStatus = useCallback(async (ticketId: string, status: TicketStatus, closure?: ClosureDetails) => {
+    // SLA clock, resolved/closed timestamps and the "closure details required" rule are enforced by the database.
+    const { error } = await supabase
+      .from('tickets')
+      .update({ status, ...(closure ?? {}) })
+      .eq('id', ticketId);
     await refreshTickets();
+    if (error) {
+      const msg = error.message.startsWith('Closure details are required')
+        ? error.message
+        : `Could not update the ticket: ${error.message}`;
+      return { error: msg };
+    }
+    return { error: null };
   }, [refreshTickets]);
 
   const updateTicketPriority = useCallback(async (ticketId: string, priority: Priority) => {

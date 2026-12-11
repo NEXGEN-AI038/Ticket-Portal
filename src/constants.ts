@@ -4,10 +4,16 @@ export const PRIORITIES: Priority[] = ['Low', 'Medium', 'High', 'Urgent'];
 export const STATUSES: TicketStatus[] = [
   'Open',
   'In Progress',
+  'On Hold',
   'Waiting on Customer',
   'Resolved',
   'Closed',
 ];
+
+/** Statuses that end the ticket and require closure details. */
+export const CLOSING_STATUSES: TicketStatus[] = ['Resolved', 'Closed'];
+/** Statuses that pause the SLA clock. */
+export const PAUSED_STATUSES: TicketStatus[] = ['On Hold', 'Waiting on Customer'];
 export const CATEGORIES: Category[] = [
   'General Inquiry',
   'Bug Report',
@@ -34,6 +40,7 @@ export const PRIORITY_DOT: Record<Priority, string> = {
 export const STATUS_COLORS: Record<TicketStatus, string> = {
   Open: 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300',
   'In Progress': 'bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300',
+  'On Hold': 'bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300',
   'Waiting on Customer': 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300',
   Resolved: 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300',
   Closed: 'bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-300',
@@ -42,6 +49,7 @@ export const STATUS_COLORS: Record<TicketStatus, string> = {
 export const STATUS_DOT: Record<TicketStatus, string> = {
   Open: 'bg-blue-500',
   'In Progress': 'bg-purple-500',
+  'On Hold': 'bg-orange-500',
   'Waiting on Customer': 'bg-amber-500',
   Resolved: 'bg-green-500',
   Closed: 'bg-gray-400',

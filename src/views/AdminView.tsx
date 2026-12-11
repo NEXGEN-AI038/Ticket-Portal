@@ -1,12 +1,14 @@
 import { useState, useMemo, useEffect } from 'react';
 import {
   Users, TicketCheck, Clock, TrendingUp, AlertCircle, CheckCircle2,
-  UserPlus, Trash2, Search, MessageCircle, Paperclip,
+  UserPlus, Trash2, Search, MessageCircle, Paperclip, Download,
 } from 'lucide-react';
 import { useApp } from '@/store';
 import { Avatar } from '@/components/Avatar';
 import { PriorityBadge, StatusBadge } from '@/components/Badges';
 import { Modal } from '@/components/Modal';
+import { TicketStatusSelect } from '@/components/TicketStatusSelect';
+import { exportClosureLog } from '@/utils/exportClosureLog';
 import { timeAgo } from '@/utils/date';
 import type { Role } from '@/types';
 
@@ -16,7 +18,6 @@ export function AdminView({ activeView, onNavigate }: { activeView: string; onNa
   const {
     tickets, profile: currentUser, company: currentCompany, selectTicket, getUserById,
     companyUsers, companyAgents: agents, assignTicket, addUser, removeUser,
-    updateTicketStatus,
   } = useApp();
   const [tab, setTab] = useState<AdminTab>(activeView === 'users' ? 'users' : 'metrics');
 
@@ -36,7 +37,7 @@ export function AdminView({ activeView, onNavigate }: { activeView: string; onNa
 
   // Metrics
   const metrics = useMemo(() => {
-    const open = companyTickets.filter((t) => t.status === 'Open' || t.status === 'In Progress').length;
+    const open = companyTickets.filter((t) => t.status !== 'Resolved' && t.status !== 'Closed').length;
     const resolved = companyTickets.filter((t) => t.status === 'Resolved' || t.status === 'Closed').length;
     const unassigned = companyTickets.filter((t) => !t.assigned_to).length;
     const urgent = companyTickets.filter((t) => t.priority === 'Urgent' && t.status !== 'Closed' && t.status !== 'Resolved').length;
@@ -68,6 +69,7 @@ export function AdminView({ activeView, onNavigate }: { activeView: string; onNa
     const byStatus = {
       Open: companyTickets.filter((t) => t.status === 'Open').length,
       'In Progress': companyTickets.filter((t) => t.status === 'In Progress').length,
+      'On Hold': companyTickets.filter((t) => t.status === 'On Hold').length,
       'Waiting on Customer': companyTickets.filter((t) => t.status === 'Waiting on Customer').length,
       Resolved: companyTickets.filter((t) => t.status === 'Resolved').length,
       Closed: companyTickets.filter((t) => t.status === 'Closed').length,
@@ -220,12 +222,13 @@ export function AdminView({ activeView, onNavigate }: { activeView: string; onNa
             <div className="card p-5">
               <h3 className="mb-4 text-sm font-semibold text-gray-900 dark:text-white">Tickets by Status</h3>
               <div className="space-y-3">
-                {(['Open', 'In Progress', 'Waiting on Customer', 'Resolved', 'Closed'] as const).map((s) => {
+                {(['Open', 'In Progress', 'On Hold', 'Waiting on Customer', 'Resolved', 'Closed'] as const).map((s) => {
                   const count = metrics.byStatus[s];
                   const pct = metrics.total > 0 ? (count / metrics.total) * 100 : 0;
                   const barColors: Record<string, string> = {
                     Open: 'bg-blue-500',
                     'In Progress': 'bg-purple-500',
+                    'On Hold': 'bg-orange-500',
                     'Waiting on Customer': 'bg-amber-500',
                     Resolved: 'bg-green-500',
                     Closed: 'bg-gray-400',
@@ -252,7 +255,7 @@ export function AdminView({ activeView, onNavigate }: { activeView: string; onNa
             <div className="space-y-3">
               {agents.map((agent) => {
                 const assigned = companyTickets.filter((t) => t.assigned_to === agent.id);
-                const agentOpen = assigned.filter((t) => t.status === 'Open' || t.status === 'In Progress').length;
+                const agentOpen = assigned.filter((t) => t.status !== 'Resolved' && t.status !== 'Closed').length;
                 return (
                   <div key={agent.id} className="flex items-center gap-4 rounded-lg border border-gray-200 p-3 dark:border-gray-800">
                     <Avatar user={agent} size="md" />
@@ -284,14 +287,24 @@ export function AdminView({ activeView, onNavigate }: { activeView: string; onNa
       {/* Tickets tab */}
       {tab === 'tickets' && (
         <div className="animate-fade-in">
-          <div className="mb-4 relative">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-            <input
-              className="input pl-10"
-              placeholder="Search tickets..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
+          <div className="mb-4 flex flex-wrap items-center gap-3">
+            <div className="relative min-w-[200px] flex-1">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+              <input
+                className="input pl-10"
+                placeholder="Search tickets..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+            <button
+              onClick={() => exportClosureLog(companyTickets, getUserById, currentCompany?.name ?? 'company')}
+              className="btn-secondary"
+              title="Download resolved and closed tickets as CSV"
+            >
+              <Download className="h-4 w-4" />
+              Export closure log
+            </button>
           </div>
           <div className="card overflow-hidden">
             <div className="overflow-x-auto">
@@ -330,16 +343,7 @@ export function AdminView({ activeView, onNavigate }: { activeView: string; onNa
                         </td>
                         <td className="px-4 py-3"><PriorityBadge priority={ticket.priority} /></td>
                         <td className="px-4 py-3">
-                          <select
-                            className="input !py-1 !text-xs w-auto"
-                            value={ticket.status}
-                            onChange={(e) => updateTicketStatus(ticket.id, e.target.value as typeof ticket.status)}
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            {(['Open', 'In Progress', 'Waiting on Customer', 'Resolved', 'Closed'] as const).map((s) => (
-                              <option key={s} value={s}>{s}</option>
-                            ))}
-                          </select>
+                          <TicketStatusSelect ticket={ticket} className="input !py-1 !text-xs w-auto" />
                         </td>
                         <td className="px-4 py-3">
                           <select
