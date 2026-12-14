@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { supabase, type Profile, type Company, type Ticket, type TicketComment, type TicketAttachment } from '@/lib/supabase';
+import { sendInviteEmail } from '@/lib/invite';
+import { supabase, initialAuthLinkType, type Profile, type Company, type Ticket, type TicketComment, type TicketAttachment } from '@/lib/supabase';
 import type { Priority, TicketStatus, Category, Role } from '@/types';
 
 export type UserProfile = Profile & {
@@ -31,6 +32,10 @@ interface AppContextValue {
   tickets: TicketWithRelations[];
   companyUsers: Profile[];
   isPlatformAdmin: boolean;
+  /** True when the person arrived from an invite / reset e-mail and still has to choose a password. */
+  needsPassword: boolean;
+  completePasswordSetup: (password: string) => Promise<{ error: string | null }>;
+  requestPasswordReset: (email: string) => Promise<{ error: string | null }>;
   companyAgents: Profile[];
   signIn: (email: string, password: string) => Promise<{ error: string | null }>;
   signUp: (data: { email: string; password: string; name: string }) => Promise<{ error: string | null; needsConfirmation?: boolean }>;
@@ -43,12 +48,13 @@ interface AppContextValue {
     priority: Priority;
     category: Category;
     attachments: { filename: string; size: string }[];
+    onBehalfOf?: { name: string; email?: string };
   }) => Promise<string | null>;
   updateTicketStatus: (ticketId: string, status: TicketStatus, closure?: ClosureDetails) => Promise<{ error: string | null }>;
   updateTicketPriority: (ticketId: string, priority: Priority) => Promise<void>;
   assignTicket: (ticketId: string, agentId: string | null) => Promise<void>;
   addComment: (ticketId: string, content: string) => Promise<void>;
-  addUser: (data: { email: string; role: Role }) => Promise<{ error: string | null; result?: 'added' | 'invited' }>;
+  addUser: (data: { email: string; role: Role; name?: string }) => Promise<{ error: string | null; result?: 'added' | 'invited'; emailError?: string | null }>;
   removeUser: (userId: string) => Promise<void>;
   getUserById: (userId: string | null) => Profile | null;
   refreshTickets: () => Promise<void>;
@@ -72,7 +78,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [companyUsers, setCompanyUsers] = useState<Profile[]>([]);
   const [companyAgents, setCompanyAgents] = useState<Profile[]>([]);
   const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
+  const [needsPassword, setNeedsPassword] = useState(false);
   const userIdRef = useRef<string | null>(null);
+  const linkHandledRef = useRef(false);
 
   // Theme effect
   useEffect(() => {
@@ -90,15 +98,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let mounted = true;
 
+    // Arriving from an invite / password-reset e-mail: the person must choose a password first.
+    const flagPasswordSetup = (s: Session | null, event?: string) => {
+      if (!s || linkHandledRef.current) return;
+      const t = initialAuthLinkType;
+      if (event === 'PASSWORD_RECOVERY' || t === 'recovery') {
+        linkHandledRef.current = true;
+        setNeedsPassword(true);
+      } else if (t === 'invite' || t === 'magiclink' || t === 'signup') {
+        linkHandledRef.current = true;
+        if (s.user.user_metadata?.password_set !== true) setNeedsPassword(true);
+      }
+    };
+
     supabase.auth.getSession().then(({ data }) => {
       if (!mounted) return;
       userIdRef.current = data.session?.user.id ?? null;
       setSession(data.session);
+      flagPasswordSetup(data.session);
       if (!data.session) setLoading(false);
     });
 
-    const { data: authListener } = supabase.auth.onAuthStateChange((_event, newSession) => {
+    const { data: authListener } = supabase.auth.onAuthStateChange((event, newSession) => {
       if (!mounted) return;
+      flagPasswordSetup(newSession, event);
       const newId = newSession?.user.id ?? null;
 
       // Token refreshes and tab re-focus re-fire "signed in" for the SAME user.
@@ -119,6 +142,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setCompanyUsers([]);
         setCompanyAgents([]);
         setIsPlatformAdmin(false);
+        setNeedsPassword(false);
         setLoading(false);
       }
     });
@@ -302,6 +326,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           name: data.name,
           initials,
           avatar_color: colors[Math.floor(Math.random() * colors.length)],
+          password_set: true,
         },
       },
     });
@@ -321,6 +346,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     // No session means the project requires email confirmation first.
     return { error: null, needsConfirmation: !authData.session };
+  }, []);
+
+  const completePasswordSetup = useCallback(async (password: string) => {
+    const { error } = await supabase.auth.updateUser({ password, data: { password_set: true } });
+    if (error) return { error: error.message };
+    setNeedsPassword(false);
+    // remove the one-time link parameters from the address bar
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    return { error: null };
+  }, []);
+
+  const requestPasswordReset = useCallback(async (email: string) => {
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo: window.location.origin,
+    });
+    return { error: error ? error.message : null };
   }, []);
 
   const signOut = useCallback(async () => {
@@ -347,11 +388,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
         status: 'Open',
         category: data.category,
         created_by: profile.id,
+        on_behalf_of_name: data.onBehalfOf?.name.trim() || null,
+        on_behalf_of_email: data.onBehalfOf?.email?.trim() || null,
       })
       .select()
       .single();
 
-    if (error || !ticket) return null;
+    if (error || !ticket) {
+      console.error('Could not create ticket:', error?.message);
+      return null;
+    }
 
     const newTicket = ticket as Ticket;
 
@@ -410,16 +456,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!profile?.company_id) return { error: 'No company context' };
 
     // 'added'   -> the person already had a confirmed account and joined immediately
-    // 'invited' -> they will join automatically when they sign up / confirm with this email
+    // 'invited' -> the invitation is stored; an e-mail with a sign-in link is sent below
     const { data: result, error } = await supabase.rpc('admin_invite_user', {
       p_email: data.email,
       p_role: data.role,
     });
     if (error) return { error: error.message };
 
+    let emailError: string | null = null;
+    if (result === 'invited') {
+      const mail = await sendInviteEmail(data.email, {
+        companyName: company?.name ?? 'your company',
+        role: data.role,
+        name: data.name,
+      });
+      emailError = mail.error;
+    }
+
     await refreshCompanyUsers();
-    return { error: null, result: result as 'added' | 'invited' };
-  }, [profile, refreshCompanyUsers]);
+    return { error: null, result: result as 'added' | 'invited', emailError };
+  }, [profile, company, refreshCompanyUsers]);
 
   const removeUser = useCallback(async (userId: string) => {
     // Detaches the user from the company (their auth account stays) and unassigns their tickets.
@@ -443,6 +499,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     tickets,
     companyUsers,
     isPlatformAdmin,
+    needsPassword,
+    completePasswordSetup,
+    requestPasswordReset,
     companyAgents,
     signIn,
     signUp,

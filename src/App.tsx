@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Inbox, LayoutGrid, Users, BarChart3, ShieldCheck } from 'lucide-react';
+import { Inbox, LayoutGrid, Users, BarChart3, ClipboardList, ShieldCheck } from 'lucide-react';
 import { AppProvider, useApp } from '@/store';
 import { LoginScreen } from '@/components/LoginScreen';
 import { AppLayout } from '@/components/AppLayout';
@@ -8,9 +8,10 @@ import { ClientView } from '@/views/ClientView';
 import { AgentView } from '@/views/AgentView';
 import { AdminView } from '@/views/AdminView';
 import { PlatformView, PlatformShell } from '@/views/PlatformView';
+import { SetPasswordScreen } from '@/components/SetPasswordScreen';
 
 function AppContent() {
-  const { profile: currentUser, company, isPlatformAdmin, session, loading, signOut, selectedTicketId } = useApp();
+  const { profile: currentUser, company, isPlatformAdmin, needsPassword, session, loading, signOut, selectedTicketId } = useApp();
   const [activeView, setActiveView] = useState('main');
 
   // Reset view when user changes
@@ -28,6 +29,11 @@ function AppContent() {
 
   if (!session) {
     return <LoginScreen />;
+  }
+
+  // Arrived from an invitation / reset e-mail: choose a password first
+  if (needsPassword) {
+    return <SetPasswordScreen />;
   }
 
   // Platform owners without a company get the standalone platform screen
@@ -79,6 +85,7 @@ function AppContent() {
     navItems = [
       { id: 'main', label: 'Dashboard', icon: BarChart3 },
       { id: 'users', label: 'Users', icon: Users },
+      { id: 'report', label: 'Engineer Report', icon: ClipboardList },
     ];
     content = <AdminView activeView={activeView} onNavigate={setActiveView} />;
   }

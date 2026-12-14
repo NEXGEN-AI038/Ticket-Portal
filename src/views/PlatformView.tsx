@@ -3,6 +3,7 @@ import {
   Building2, Plus, Ban, PlayCircle, ChevronDown, ChevronUp, Mail, X, Moon, Sun, LogOut,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { sendInviteEmail } from '@/lib/invite';
 import { useApp } from '@/store';
 import { GDLogo, DesignedBy } from '@/components/BrandLogo';
 
@@ -77,10 +78,20 @@ export function PlatformView() {
       setError(err.message);
       return;
     }
-    setNotice(
-      `"${newName.trim()}" was created. Ask ${newAdmin.trim().toLowerCase()} to sign up on the portal with that exact email address. ` +
-      'They become the company admin as soon as they confirm their email.',
-    );
+    // An invitation e-mail is only needed if the admin was not attached directly (they had no account yet)
+    const adminEmail = newAdmin.trim().toLowerCase();
+    const { data: pending } = await supabase.rpc('platform_list_invitations');
+    const waiting = ((pending ?? []) as InviteRow[]).some((i) => i.email.toLowerCase() === adminEmail);
+    if (!waiting) {
+      setNotice(`"${newName.trim()}" was created and ${adminEmail} was added as its admin.`);
+    } else {
+      const mail = await sendInviteEmail(adminEmail, { companyName: newName.trim(), role: 'admin' });
+      setNotice(
+        mail.error
+          ? `"${newName.trim()}" was created, but the invitation e-mail could not be sent: ${mail.error} Use "Resend" under Pending invitations.`
+          : `"${newName.trim()}" was created. An invitation e-mail was sent to ${adminEmail}; they become the company admin when they open the link.`,
+      );
+    }
     setNewName('');
     setNewAdmin('');
     setNewPlan('Starter');
@@ -124,13 +135,27 @@ export function PlatformView() {
       setError(err.message);
       return;
     }
-    setNotice(
-      data === 'added'
-        ? 'User added to the company.'
-        : `Invitation saved. Ask ${inviteEmail.trim().toLowerCase()} to sign up with that email address.`,
-    );
+    if (data === 'added') {
+      setNotice('User added to the company.');
+    } else {
+      const company = companies.find((c) => c.id === companyId);
+      const mail = await sendInviteEmail(inviteEmail.trim(), { companyName: company?.name ?? 'your company', role: inviteRole });
+      setNotice(
+        mail.error
+          ? `Invitation saved, but the e-mail could not be sent: ${mail.error} Use "Resend" under Pending invitations.`
+          : `Invitation e-mail sent to ${inviteEmail.trim().toLowerCase()}.`,
+      );
+    }
     setInviteEmail('');
     await Promise.all([load(), loadUsers(companyId)]);
+  };
+
+  const resendInvite = async (i: InviteRow) => {
+    setError(null);
+    setNotice(null);
+    const mail = await sendInviteEmail(i.email, { companyName: i.company_name, role: i.role });
+    if (mail.error) setError(mail.error);
+    else setNotice(`Invitation e-mail sent again to ${i.email}.`);
   };
 
   const revokeInvite = async (id: string) => {
@@ -278,6 +303,13 @@ export function PlatformView() {
                     <td className="px-3 py-3 capitalize text-gray-600 dark:text-gray-300">{i.role}</td>
                     <td className="px-3 py-3 text-gray-400">{fmt(i.created_at)}</td>
                     <td className="px-5 py-3 text-right">
+                      <button
+                        onClick={() => resendInvite(i)}
+                        className="btn-secondary mr-2 !px-2.5 !py-1.5 text-xs"
+                        title="Send the invitation e-mail again"
+                      >
+                        Resend e-mail
+                      </button>
                       <button
                         onClick={() => revokeInvite(i.id)}
                         className="rounded-lg p-1.5 text-gray-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/30 dark:hover:text-red-400"

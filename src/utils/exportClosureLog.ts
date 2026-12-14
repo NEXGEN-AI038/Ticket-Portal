@@ -18,7 +18,7 @@ export function exportClosureLog(
   companyName: string,
 ) {
   const header = [
-    'Ticket ID', 'Date Closed', 'Engineer', 'Requester', 'Category', 'Subcategory',
+    'Ticket ID', 'Date Closed', 'Engineer', 'Requester', 'Logged By', 'Category', 'Subcategory',
     'Issue Summary', 'Resolution / Work Performed', 'Closure Type', 'Time Spent (mins)',
     'User Confirmed?', 'Priority', 'Opened', 'Resolved', 'SLA Due', 'SLA Result', 'Time to Resolve (excl. hold)',
   ];
@@ -32,6 +32,7 @@ export function exportClosureLog(
         `#${t.id.slice(-4).toUpperCase()}`,
         fmt(t.closed_at ?? t.resolved_at),
         getUser(t.closed_by ?? t.assigned_to)?.name ?? '',
+        t.on_behalf_of_name ?? getUser(t.created_by)?.name ?? '',
         getUser(t.created_by)?.name ?? '',
         t.service_category ?? '',
         t.service_subcategory ?? '',

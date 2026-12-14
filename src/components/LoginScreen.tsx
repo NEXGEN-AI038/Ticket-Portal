@@ -1,17 +1,30 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Moon, Sun, LogIn, UserPlus, ChevronRight, AlertCircle } from 'lucide-react';
 import { useApp } from '@/store';
 import { GDLogo, DesignedBy } from '@/components/BrandLogo';
+import { HeroBackground, HeroControls, useHeroCarousel } from '@/components/HeroCarousel';
+import { DigitalClock } from '@/components/DigitalClock';
+import { initialAuthLinkError } from '@/lib/supabase';
 
 export function LoginScreen() {
-  const { signIn, signUp, theme, toggleTheme } = useApp();
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const { signIn, signUp, requestPasswordReset, theme, toggleTheme } = useApp();
+  const carousel = useHeroCarousel();
+  const [mode, setMode] = useState<'signin' | 'signup' | 'forgot'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(
+    initialAuthLinkError
+      ? `${initialAuthLinkError.replace(/\+/g, ' ').replace(/\.?$/, '.')} Ask your administrator to resend the invitation, or use "Forgot password?".`
+      : null,
+  );
   const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  // Remove the error parameters of an expired link from the address bar
+  useEffect(() => {
+    if (initialAuthLinkError) window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -19,7 +32,11 @@ export function LoginScreen() {
     setNotice(null);
     setLoading(true);
 
-    if (mode === 'signin') {
+    if (mode === 'forgot') {
+      const { error } = await requestPasswordReset(email);
+      if (error) setError(error);
+      else setNotice('If an account exists for this address, a password reset link is on its way. Please check your inbox.');
+    } else if (mode === 'signin') {
       const { error } = await signIn(email, password);
       if (error) setError(error);
     } else {
@@ -42,40 +59,54 @@ export function LoginScreen() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-50 via-white to-brand-50 dark:from-gray-950 dark:via-gray-900 dark:to-gray-950">
-      <div className="absolute right-6 top-6">
-        <button onClick={toggleTheme} className="btn-secondary !p-2" aria-label="Toggle theme">
-          {theme === 'light' ? <Moon className="h-5 w-5" /> : <Sun className="h-5 w-5" />}
-        </button>
-      </div>
+    <div className="relative min-h-screen overflow-hidden bg-gray-900">
+      <HeroBackground index={carousel.index} reduced={carousel.reduced} />
 
-      <div className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center px-4 py-12">
-        {/* Logo */}
-        <div className="mb-8 text-center">
-          <div className="mb-4 inline-flex">
-            <GDLogo className="h-24 w-24" />
+      <div className="relative z-10 flex min-h-screen flex-col">
+        {/* Top bar */}
+        <header className="flex items-center justify-between px-5 py-4 sm:px-8">
+          <div className="flex items-center gap-3">
+            <GDLogo variant="light" className="h-11 w-11" />
+            <div className="leading-tight text-white">
+              <p className="text-lg font-bold tracking-tight">SupportHub</p>
+              <p className="text-xs text-white/70">Ticketing Portal</p>
+            </div>
           </div>
-          <h1 className="text-3xl font-bold tracking-tight text-gray-900 dark:text-white">SupportHub</h1>
-          <p className="mt-2 text-gray-500 dark:text-gray-400">
-            Multi-tenant ticketing management for small companies
-          </p>
-        </div>
+          <button
+            onClick={toggleTheme}
+            className="btn-secondary !border-white/30 !bg-white/15 !p-2 !text-white backdrop-blur hover:!bg-white/25"
+            aria-label="Toggle theme"
+          >
+            {theme === 'light' ? <Moon className="h-5 w-5" /> : <Sun className="h-5 w-5" />}
+          </button>
+        </header>
 
-        {/* Auth card */}
-        <div className="card w-full p-6">
+        <main className="mx-auto grid w-full max-w-7xl flex-1 items-center gap-8 px-5 pb-6 sm:px-8 lg:grid-cols-[1fr_minmax(0,28rem)] lg:gap-16">
+          {/* Welcome + clock */}
+          <section className="text-white">
+            <h1 className="text-3xl font-bold leading-tight tracking-tight sm:text-4xl lg:text-5xl">Welcome to SupportHub</h1>
+            <p className="mt-3 max-w-lg text-white/75">Multi-tenant ticketing management for small companies</p>
+            <div className="mt-6">
+              <DigitalClock />
+            </div>
+          </section>
+
+          {/* Sign-in panel */}
+          <div className="w-full">
+        <div className="card w-full p-6 !bg-white/90 shadow-2xl backdrop-blur-xl dark:!bg-gray-900/85">
           {/* Tabs */}
           <div className="mb-5 flex rounded-lg bg-gray-100 p-1 dark:bg-gray-800">
             <button
-              onClick={() => { setMode('signin'); setError(null); }}
+              onClick={() => { setMode('signin'); setError(null); setNotice(null); }}
               className={`flex flex-1 items-center justify-center gap-2 rounded-md py-2 text-sm font-medium transition-all ${
-                mode === 'signin' ? 'bg-white text-brand-600 shadow-sm dark:bg-gray-900 dark:text-brand-400' : 'text-gray-500 dark:text-gray-400'
+                mode !== 'signup' ? 'bg-white text-brand-600 shadow-sm dark:bg-gray-900 dark:text-brand-400' : 'text-gray-500 dark:text-gray-400'
               }`}
             >
               <LogIn className="h-4 w-4" />
               Sign In
             </button>
             <button
-              onClick={() => { setMode('signup'); setError(null); }}
+              onClick={() => { setMode('signup'); setError(null); setNotice(null); }}
               className={`flex flex-1 items-center justify-center gap-2 rounded-md py-2 text-sm font-medium transition-all ${
                 mode === 'signup' ? 'bg-white text-brand-600 shadow-sm dark:bg-gray-900 dark:text-brand-400' : 'text-gray-500 dark:text-gray-400'
               }`}
@@ -113,18 +144,34 @@ export function LoginScreen() {
                 required
               />
             </div>
-            <div>
-              <label className="label">Password</label>
-              <input
-                className="input"
-                type="password"
-                placeholder="••••••••"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-                minLength={6}
-              />
-            </div>
+            {mode !== 'forgot' && (
+              <div>
+                <label className="label">Password</label>
+                <input
+                  className="input"
+                  type="password"
+                  placeholder="••••••••"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                  minLength={mode === 'signup' ? 8 : undefined}
+                />
+                {mode === 'signin' && (
+                  <button
+                    type="button"
+                    onClick={() => { setMode('forgot'); setError(null); setNotice(null); }}
+                    className="mt-1.5 text-xs text-brand-600 hover:underline dark:text-brand-400"
+                  >
+                    Forgot password?
+                  </button>
+                )}
+              </div>
+            )}
+            {mode === 'forgot' && (
+              <p className="text-xs text-gray-500 dark:text-gray-400">
+                Enter your email address and we will send you a link to choose a new password.
+              </p>
+            )}
 
             {notice && (
               <div className="rounded-lg bg-green-50 px-3 py-2.5 text-sm text-green-700 dark:bg-green-950/30 dark:text-green-400">
@@ -142,6 +189,8 @@ export function LoginScreen() {
             <button type="submit" disabled={loading} className="btn-primary w-full">
               {loading ? (
                 <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+              ) : mode === 'forgot' ? (
+                'Send reset link'
               ) : mode === 'signin' ? (
                 'Sign In'
               ) : (
@@ -152,8 +201,17 @@ export function LoginScreen() {
 
           {mode === 'signup' && (
             <p className="mt-3 text-center text-xs text-gray-400">
-              You'll be the admin of your new company workspace.
+              You'll be added to the company that invited you. Invited by e-mail? Just open the link in your invitation instead.
             </p>
+          )}
+          {mode === 'forgot' && (
+            <button
+              type="button"
+              onClick={() => { setMode('signin'); setError(null); setNotice(null); }}
+              className="mt-3 w-full text-center text-xs text-gray-500 hover:text-gray-700 dark:text-gray-400"
+            >
+              ← Back to sign in
+            </button>
           )}
         </div>
 
@@ -185,7 +243,13 @@ export function LoginScreen() {
         </div>
         )}
 
-        <DesignedBy className="mt-8" />
+          </div>
+        </main>
+
+        <footer className="flex flex-wrap items-center justify-between gap-3 px-5 pb-5 sm:px-8">
+          <DesignedBy light />
+          <HeroControls carousel={carousel} />
+        </footer>
       </div>
     </div>
   );

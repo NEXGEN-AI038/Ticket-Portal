@@ -270,7 +270,7 @@ export function AgentView() {
                             <div className="flex items-center gap-2">
                               <Avatar user={author} size="sm" />
                               <span className="text-xs text-gray-500 dark:text-gray-400">
-                                {author?.name.split(' ')[0]}
+                                {ticket.on_behalf_of_name ? `for ${ticket.on_behalf_of_name}` : author?.name.split(' ')[0]}
                               </span>
                             </div>
                             <div className="flex items-center gap-2">
@@ -349,7 +349,12 @@ export function AgentView() {
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-2">
                             <Avatar user={author} size="sm" />
-                            <span className="text-xs text-gray-600 dark:text-gray-300">{author?.name.split(' ')[0]}</span>
+                            <span className="text-xs text-gray-600 dark:text-gray-300">
+                              {author?.name.split(' ')[0]}
+                              {ticket.on_behalf_of_name && (
+                                <span className="block text-gray-400">on behalf of {ticket.on_behalf_of_name}</span>
+                              )}
+                            </span>
                           </div>
                         </td>
                         <td className="px-4 py-3">

@@ -1,30 +1,34 @@
 import { useState, useMemo, useEffect } from 'react';
 import {
   Users, TicketCheck, Clock, TrendingUp, AlertCircle, CheckCircle2,
-  UserPlus, Trash2, Search, MessageCircle, Paperclip, Download,
+  UserPlus, Trash2, Search, Download, BarChart3,
 } from 'lucide-react';
 import { useApp } from '@/store';
 import { Avatar } from '@/components/Avatar';
-import { PriorityBadge, StatusBadge } from '@/components/Badges';
+import { PriorityBadge } from '@/components/Badges';
 import { Modal } from '@/components/Modal';
 import { TicketStatusSelect } from '@/components/TicketStatusSelect';
+import { PendingInvitations } from '@/components/PendingInvitations';
+import { EngineerReport } from '@/views/EngineerReport';
 import { exportClosureLog } from '@/utils/exportClosureLog';
 import { timeAgo } from '@/utils/date';
 import type { Role } from '@/types';
 
-type AdminTab = 'metrics' | 'tickets' | 'users';
+type AdminTab = 'metrics' | 'tickets' | 'users' | 'report';
 
 export function AdminView({ activeView, onNavigate }: { activeView: string; onNavigate: (view: string) => void }) {
   const {
     tickets, profile: currentUser, company: currentCompany, selectTicket, getUserById,
     companyUsers, companyAgents: agents, assignTicket, addUser, removeUser,
   } = useApp();
-  const [tab, setTab] = useState<AdminTab>(activeView === 'users' ? 'users' : 'metrics');
+  const [tab, setTab] = useState<AdminTab>(activeView === 'users' ? 'users' : activeView === 'report' ? 'report' : 'metrics');
+  const [inviteRefresh, setInviteRefresh] = useState(0);
 
-  // Keep the in-page tabs in sync with the sidebar (Dashboard / Users)
+  // Keep the in-page tabs in sync with the sidebar (Dashboard / Users / Engineer Report)
   useEffect(() => {
     if (activeView === 'users') setTab('users');
-    else setTab((prev) => (prev === 'users' ? 'metrics' : prev));
+    else if (activeView === 'report') setTab('report');
+    else setTab((prev) => (prev === 'users' || prev === 'report' ? 'metrics' : prev));
   }, [activeView]);
   const [showAddUser, setShowAddUser] = useState(false);
   const [search, setSearch] = useState('');
@@ -106,6 +110,7 @@ export function AdminView({ activeView, onNavigate }: { activeView: string; onNa
     { id: 'metrics', label: 'Metrics', icon: TrendingUp },
     { id: 'tickets', label: 'All Tickets', icon: TicketCheck },
     { id: 'users', label: 'User Management', icon: Users },
+    { id: 'report', label: 'Engineer Report', icon: BarChart3 },
   ];
 
   return (
@@ -126,7 +131,7 @@ export function AdminView({ activeView, onNavigate }: { activeView: string; onNa
           return (
             <button
               key={item.id}
-              onClick={() => { setTab(item.id); onNavigate(item.id === 'users' ? 'users' : 'main'); }}
+              onClick={() => { setTab(item.id); onNavigate(item.id === 'users' ? 'users' : item.id === 'report' ? 'report' : 'main'); }}
               className={`flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
                 isActive
                   ? 'border-brand-600 text-brand-600 dark:border-brand-400 dark:text-brand-400'
@@ -336,7 +341,7 @@ export function AdminView({ activeView, onNavigate }: { activeView: string; onNa
                             <div className="min-w-0">
                               <p className="truncate font-medium text-gray-900 dark:text-white">{ticket.title}</p>
                               <p className="text-xs text-gray-400">
-                                #{ticket.id.slice(-4).toUpperCase()} · {ticket.category} · by {author?.name}
+                                #{ticket.id.slice(-4).toUpperCase()} · {ticket.category} · by {author?.name}{ticket.on_behalf_of_name ? ` · on behalf of ${ticket.on_behalf_of_name}` : ''}
                               </p>
                             </div>
                           </div>
@@ -370,6 +375,8 @@ export function AdminView({ activeView, onNavigate }: { activeView: string; onNa
       )}
 
       {/* Users tab */}
+      {tab === 'report' && <EngineerReport />}
+
       {tab === 'users' && (
         <div className="animate-fade-in">
           <div className="mb-4 flex items-center justify-between">
@@ -419,7 +426,17 @@ export function AdminView({ activeView, onNavigate }: { activeView: string; onNa
         </div>
       )}
 
-      <AddUserModal open={showAddUser} onClose={() => setShowAddUser(false)} onAdd={addUser} />
+      {tab === 'users' && <PendingInvitations refreshKey={inviteRefresh} />}
+
+      <AddUserModal
+        open={showAddUser}
+        onClose={() => setShowAddUser(false)}
+        onAdd={async (d) => {
+          const res = await addUser(d);
+          setInviteRefresh((n) => n + 1);
+          return res;
+        }}
+      />
     </div>
   );
 }
@@ -457,15 +474,17 @@ function AddUserModal({
   open, onClose, onAdd,
 }: {
   open: boolean; onClose: () => void;
-  onAdd: (data: { email: string; role: Role }) => Promise<{ error: string | null; result?: 'added' | 'invited' }>;
+  onAdd: (data: { email: string; role: Role; name?: string }) => Promise<{ error: string | null; result?: 'added' | 'invited'; emailError?: string | null }>;
 }) {
+  const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<Role>('client');
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
 
   const handleClose = () => {
+    setName('');
     setEmail('');
     setRole('client');
     setError(null);
@@ -478,7 +497,8 @@ function AddUserModal({
     setSaving(true);
     setError(null);
     setNotice(null);
-    const { error: addError, result } = await onAdd({ email: email.trim(), role });
+    const sent = email.trim();
+    const { error: addError, result, emailError } = await onAdd({ email: sent, role, name: name.trim() || undefined });
     setSaving(false);
     if (addError) {
       setError(addError);
@@ -488,13 +508,22 @@ function AddUserModal({
       handleClose();
       return;
     }
+    setName('');
     setEmail('');
-    setNotice('Invitation saved. Ask them to sign up with this email address (leaving Company Name blank). They will join your team automatically once they confirm their email.');
+    setNotice(
+      emailError
+        ? { ok: false, text: `The invitation is saved, but the e-mail could not be sent: ${emailError} You can retry with "Resend e-mail" under Pending invitations.` }
+        : { ok: true, text: `Invitation e-mail sent to ${sent}. They open the link, choose a password, and join your team.` },
+    );
   };
 
   return (
     <Modal open={open} onClose={handleClose} title="Invite User" size="md">
       <div className="space-y-4">
+        <div>
+          <label className="label">Name <span className="text-gray-400">(optional)</span></label>
+          <input className="input" placeholder="Jane Doe" value={name} onChange={(e) => setName(e.target.value)} />
+        </div>
         <div>
           <label className="label">Email</label>
           <input className="input" type="email" placeholder="jane@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -503,17 +532,19 @@ function AddUserModal({
           <label className="label">Role</label>
           <select className="input" value={role} onChange={(e) => setRole(e.target.value as Role)}>
             <option value="client">Client / Customer</option>
-            <option value="agent">Support Agent</option>
+            <option value="agent">Support Agent / Engineer</option>
             <option value="admin">Company Admin</option>
           </select>
         </div>
         {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
-        {notice && <p className="text-sm text-green-700 dark:text-green-400">{notice}</p>}
+        {notice && (
+          <p className={`text-sm ${notice.ok ? 'text-green-700 dark:text-green-400' : 'text-amber-700 dark:text-amber-400'}`}>{notice.text}</p>
+        )}
         <div className="flex justify-end gap-3 pt-2">
           <button onClick={handleClose} className="btn-secondary">Close</button>
           <button onClick={handleSubmit} disabled={!email.trim() || saving} className="btn-primary">
             <UserPlus className="h-4 w-4" />
-            Send Invite
+            {saving ? 'Sending…' : 'Send Invite'}
           </button>
         </div>
       </div>

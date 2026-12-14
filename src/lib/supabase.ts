@@ -1,5 +1,14 @@
 import { createClient } from '@supabase/supabase-js';
 
+// Read the e-mail link parameters BEFORE the client starts (it removes them from the URL).
+// Links from Supabase e-mails look like  #access_token=...&type=invite|signup|magiclink|recovery
+// or, when the link is expired,           #error=access_denied&error_description=...
+const linkParams = new URLSearchParams(typeof window !== 'undefined' ? window.location.hash.replace(/^#/, '') : '');
+export const initialAuthLinkType: string | null = linkParams.get('type');
+export const initialAuthLinkError: string | null = linkParams.get('error')
+  ? (linkParams.get('error_description') ?? 'This link is invalid or has expired.')
+  : null;
+
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
 
@@ -14,6 +23,7 @@ export const supabase = createClient(
       persistSession: true,
       autoRefreshToken: true,
       detectSessionInUrl: true,
+      flowType: 'implicit',
     },
   },
 );
@@ -63,6 +73,8 @@ export type Ticket = {
   resolution_notes: string | null;
   time_spent_minutes: number | null;
   user_confirmed: string | null;
+  on_behalf_of_name: string | null;
+  on_behalf_of_email: string | null;
 };
 
 export type TicketComment = {

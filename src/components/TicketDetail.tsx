@@ -7,7 +7,7 @@ import { SlaBadge } from '@/components/SlaBadge';
 import { TicketStatusSelect } from '@/components/TicketStatusSelect';
 import { TicketSlaPanel } from '@/components/TicketSlaPanel';
 import { useNow } from '@/utils/sla';
-import { timeAgo, formatDate } from '@/utils/date';
+import { timeAgo } from '@/utils/date';
 import type { Priority } from '@/types';
 import { PRIORITIES } from '@/constants';
 
@@ -94,6 +94,19 @@ export function TicketDetail({ ticketId }: { ticketId: string }) {
               <p className="text-sm text-gray-700 dark:text-gray-200">{ticket.category}</p>
             </div>
           </div>
+
+          {ticket.on_behalf_of_name && (
+            <div className="mb-5 flex items-center gap-2 rounded-lg border border-brand-200 bg-brand-50 px-4 py-3 text-sm dark:border-brand-900 dark:bg-brand-950/20">
+              <UserIcon className="h-4 w-4 shrink-0 text-brand-600 dark:text-brand-400" />
+              <p className="text-gray-700 dark:text-gray-200">
+                Raised on behalf of <span className="font-semibold">{ticket.on_behalf_of_name}</span>
+                {ticket.on_behalf_of_email && (
+                  <> · <a className="text-brand-600 hover:underline dark:text-brand-400" href={`mailto:${ticket.on_behalf_of_email}`}>{ticket.on_behalf_of_email}</a></>
+                )}
+                {author && <span className="text-gray-400"> (logged by {author.name})</span>}
+              </p>
+            </div>
+          )}
 
           {/* Controls */}
           {canManage && (

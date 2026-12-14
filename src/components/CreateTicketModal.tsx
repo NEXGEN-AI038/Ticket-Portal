@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { Paperclip, X } from 'lucide-react';
+import { Paperclip, X, UserRound } from 'lucide-react';
 import { useApp } from '@/store';
 import { Modal } from '@/components/Modal';
 import type { Priority, Category } from '@/types';
-import { PRIORITIES, CATEGORIES, PRIORITY_COLORS, PRIORITY_DOT } from '@/constants';
+import { PRIORITIES, CATEGORIES, PRIORITY_DOT } from '@/constants';
 
 export function CreateTicketModal({
   open,
@@ -20,8 +20,17 @@ export function CreateTicketModal({
   const [priority, setPriority] = useState<Priority>('Medium');
   const [category, setCategory] = useState<Category>('General Inquiry');
   const [attachments, setAttachments] = useState<{ filename: string; size: string }[]>([]);
+  const [onBehalf, setOnBehalf] = useState(false);
+  const [obName, setObName] = useState('');
+  const [obEmail, setObEmail] = useState('');
+
+  const emailOk = obEmail.trim() === '' || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(obEmail.trim());
+  const onBehalfValid = !onBehalf || (obName.trim().length >= 2 && emailOk);
 
   const reset = () => {
+    setOnBehalf(false);
+    setObName('');
+    setObEmail('');
     setTitle('');
     setDescription('');
     setPriority('Medium');
@@ -33,7 +42,7 @@ export function CreateTicketModal({
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = async () => {
-    if (!title.trim() || !description.trim() || submitting) return;
+    if (!title.trim() || !description.trim() || !onBehalfValid || submitting) return;
     setSubmitting(true);
     setError(null);
     const id = await createTicket({
@@ -42,6 +51,7 @@ export function CreateTicketModal({
       priority,
       category,
       attachments,
+      onBehalfOf: onBehalf ? { name: obName.trim(), email: obEmail.trim() || undefined } : undefined,
     });
     setSubmitting(false);
     if (!id) {
@@ -62,6 +72,51 @@ export function CreateTicketModal({
   return (
     <Modal open={open} onClose={onClose} title="Create New Ticket" size="lg">
       <div className="space-y-4">
+        {/* Raised on behalf of */}
+        <div className="rounded-lg border border-gray-200 p-3 dark:border-gray-700">
+          <label className="flex cursor-pointer items-start gap-2.5">
+            <input
+              type="checkbox"
+              className="mt-0.5 h-4 w-4 rounded border-gray-300"
+              checked={onBehalf}
+              onChange={(e) => setOnBehalf(e.target.checked)}
+            />
+            <span>
+              <span className="flex items-center gap-1.5 text-sm font-medium text-gray-800 dark:text-gray-100">
+                <UserRound className="h-4 w-4" /> I am raising this on behalf of someone else
+              </span>
+              <span className="block text-xs text-gray-500 dark:text-gray-400">
+                For example a colleague or customer who reported the issue to you.
+              </span>
+            </span>
+          </label>
+          {onBehalf && (
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="label">Their name <span className="text-red-500">*</span></label>
+                <input
+                  className="input"
+                  placeholder="e.g. Priya Sharma"
+                  maxLength={120}
+                  value={obName}
+                  onChange={(e) => setObName(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="label">Their email <span className="text-gray-400">(optional)</span></label>
+                <input
+                  className="input"
+                  type="email"
+                  placeholder="priya@customer.com"
+                  value={obEmail}
+                  onChange={(e) => setObEmail(e.target.value)}
+                />
+                {!emailOk && <p className="mt-1 text-xs text-red-600 dark:text-red-400">Please enter a valid email address.</p>}
+              </div>
+            </div>
+          )}
+        </div>
+
         <div>
           <label className="label">Title <span className="text-red-500">*</span></label>
           <input
@@ -156,7 +211,7 @@ export function CreateTicketModal({
           </button>
           <button
             onClick={handleSubmit}
-            disabled={!title.trim() || !description.trim() || submitting}
+            disabled={!title.trim() || !description.trim() || !onBehalfValid || submitting}
             className="btn-primary"
           >
             Create Ticket

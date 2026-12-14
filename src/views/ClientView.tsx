@@ -9,7 +9,7 @@ import type { TicketStatus } from '@/types';
 import { STATUSES } from '@/constants';
 
 export function ClientView() {
-  const { tickets, profile: currentUser, company, selectTicket, getUserById } = useApp();
+  const { tickets, profile: currentUser, selectTicket, getUserById } = useApp();
   const [showCreate, setShowCreate] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<TicketStatus | 'All'>('All');
@@ -126,6 +126,11 @@ export function ClientView() {
                     <p className="line-clamp-1 text-sm text-gray-500 dark:text-gray-400">
                       {ticket.description}
                     </p>
+                    {ticket.on_behalf_of_name && (
+                      <p className="mt-1 text-xs text-brand-600 dark:text-brand-400">
+                        Raised on behalf of {ticket.on_behalf_of_name}
+                      </p>
+                    )}
                   </div>
                   <div className="flex flex-col items-end gap-2">
                     {assignee ? (
