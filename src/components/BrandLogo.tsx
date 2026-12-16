@@ -14,7 +14,7 @@ export function GDLogo({ className = 'h-10 w-10', variant = 'auto' }: { classNam
   );
 }
 
-/** "Designed by GD Solutions" credit line. `light` = white text for use on photos. */
+/** "Designed and developed by GD Solutions" credit line. `light` = white text for use on photos. */
 export function DesignedBy({ className = '', light = false }: { className?: string; light?: boolean }) {
   return (
     <p
@@ -24,7 +24,7 @@ export function DesignedBy({ className = '', light = false }: { className?: stri
     >
       <GDLogo className="h-5 w-5" variant={light ? 'light' : 'auto'} />
       <span>
-        This portal is designed by{' '}
+        This portal is designed and developed by{' '}
         <span className={`font-semibold ${light ? 'text-white' : 'text-gray-700 dark:text-gray-200'}`}>GD Solutions</span>
       </span>
     </p>
